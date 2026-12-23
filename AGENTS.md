@@ -2,6 +2,8 @@
 
 ## Containers and image publishing
 
+- This repository uses Git's SHA-256 object format (`git rev-parse --show-object-format`), with 64-character commit IDs. Use `actions/checkout@v6.0.3` or newer; v4 initializes the wrong object format and can fail fetching valid commits with `couldn't find remote ref`. Preserve exact-commit checkout rather than checking out the moving branch tip.
+
 - `docker compose --profile app up -d --build` builds and starts PostgreSQL, the backend, and the frontend at `http://localhost:3000`. Without the `app` profile, Compose still starts only PostgreSQL for the devcontainer. Docker Compose v2 is required.
 - `docker compose --profile app config --quiet` validates the Compose configuration. Both Dockerfiles run unit tests during image builds; the backend also runs Ruff. Database/model integration tests are not part of these image checks.
 - Both application containers run as non-root users. The Linux amd64 backend image includes PyTorch 2.9.1 with CUDA 12.8 and the pinned Maia model cache. Builds need network access and substantial disk space; runtime engine use does not download weights. The CUDA runtime libraries come from the locked PyTorch/NVIDIA wheels, not a host CUDA toolkit. Review upstream AGPL/code and weight licensing before distributing this image.
