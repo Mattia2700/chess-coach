@@ -1,0 +1,26 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Node / frontend
+node_modules/
+.nuxt/
+.next/
+dist-frontend/
+
+# Data & binaries (engines, tablebases, models)
+*.bin
+*.nnue
+tablebases/
+maia-weights/
+data/
+
+# Env
+.env
