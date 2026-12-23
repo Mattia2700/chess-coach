@@ -18,6 +18,13 @@ const api = useRuntimeConfig().public.apiBase as string
 const game = ref<GameState | null>(null)
 const orientation = ref<'white' | 'black'>('white')
 const playerColor = ref<'white' | 'black'>('white')
+const sideChoice = ref<'white' | 'black' | 'random'>('random')
+const showSidePicker = ref(false)
+const randomButton = ref<HTMLButtonElement>()
+const whiteButton = ref<HTMLButtonElement>()
+const blackButton = ref<HTMLButtonElement>()
+const focusedSide = ref<'white' | 'black' | 'random'>('random')
+const sideButtons = { random: randomButton, white: whiteButton, black: blackButton }
 const error = ref('')
 const busy = ref(false)
 
@@ -49,6 +56,21 @@ function playerLabel(color: 'white' | 'black') {
   return playerColor.value === color ? 'You' : 'Opponent'
 }
 
+watch(showSidePicker, async (show) => {
+  if (!show) return
+  focusedSide.value = 'random'
+  await nextTick()
+  randomButton.value?.focus()
+})
+
+function moveSideSelection(direction: 1 | -1) {
+  const options = ['random', 'white', 'black'] as const
+  const index = options.indexOf(focusedSide.value)
+  const next = options[(index + direction + options.length) % options.length]
+  focusedSide.value = next
+  sideButtons[next].value?.focus()
+}
+
 async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const res = await fetch(`${api}${path}`, {
     method,
@@ -67,6 +89,10 @@ async function newGame() {
   busy.value = true
   error.value = ''
   try {
+    playerColor.value = sideChoice.value === 'random'
+      ? (Math.random() < 0.5 ? 'white' : 'black')
+      : sideChoice.value
+    orientation.value = playerColor.value
     game.value = await call<GameState>('/game', 'POST', {
       white_player: playerColor.value === 'white' ? 'You' : 'Opponent',
       black_player: playerColor.value === 'black' ? 'You' : 'Opponent',
@@ -77,6 +103,12 @@ async function newGame() {
   } finally {
     busy.value = false
   }
+}
+
+async function startGame(choice: 'white' | 'black' | 'random') {
+  sideChoice.value = choice
+  showSidePicker.value = false
+  await newGame()
 }
 
 async function play(uci: string) {
@@ -160,7 +192,7 @@ onMounted(() => newGame().catch((e) => (error.value = (e as Error).message)))
         </div>
 
         <nav class="flex flex-wrap gap-2">
-          <button class="btn-primary" :disabled="busy" @click="newGame">New game</button>
+          <button class="btn-primary" :disabled="busy" @click="showSidePicker = true">New game</button>
           <button class="btn-secondary" :disabled="!game || game.moves.length === 0 || busy" @click="undo">Undo</button>
           <button class="btn-secondary" :disabled="busy" @click="flip">Switch side</button>
         </nav>
@@ -251,6 +283,25 @@ onMounted(() => newGame().catch((e) => (error.value = (e as Error).message)))
           <p class="mt-1 text-sm text-stone-400">Connecting to the game server…</p>
         </div>
       </section>
+
+      <div v-if="showSidePicker" class="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" @click.self="showSidePicker = false">
+        <div
+          class="panel w-full max-w-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="side-picker-title"
+          @keydown.up.prevent="moveSideSelection(-1)"
+          @keydown.down.prevent="moveSideSelection(1)"
+        >
+          <h2 id="side-picker-title" class="mb-4 text-lg font-semibold">Choose your side</h2>
+          <div class="grid gap-2">
+            <button ref="randomButton" class="btn-secondary side-option" :class="{ selected: focusedSide === 'random' }" @focus="focusedSide = 'random'" @click="startGame('random')">Random</button>
+            <button ref="whiteButton" class="btn-secondary side-option" :class="{ selected: focusedSide === 'white' }" @focus="focusedSide = 'white'" @click="startGame('white')">White</button>
+            <button ref="blackButton" class="btn-secondary side-option" :class="{ selected: focusedSide === 'black' }" @focus="focusedSide = 'black'" @click="startGame('black')">Black</button>
+          </div>
+          <button class="mt-4 text-sm text-stone-400 transition hover:text-stone-200" @click="showSidePicker = false">Cancel</button>
+        </div>
+      </div>
     </div>
   </main>
 </template>
@@ -292,6 +343,15 @@ body {
 .btn-secondary:hover:not(:disabled) {
   border-color: #78716c;
   background: #44403c;
+}
+
+.side-option.selected,
+.side-option:focus-visible {
+  border-color: #f59e0b;
+  background: rgb(245 158 11 / 12%);
+  color: #fcd34d;
+  outline: none;
+  box-shadow: 0 0 0 2px rgb(245 158 11 / 24%);
 }
 
 .btn-primary:disabled,
