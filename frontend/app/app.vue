@@ -66,7 +66,8 @@ watch(showSidePicker, async (show) => {
 function moveSideSelection(direction: 1 | -1) {
   const options = ['random', 'white', 'black'] as const
   const index = options.indexOf(focusedSide.value)
-  const next = options[(index + direction + options.length) % options.length]
+  const nextIndex = (index + direction + options.length) % options.length
+  const next = options[nextIndex] ?? 'random'
   focusedSide.value = next
   sideButtons[next].value?.focus()
 }
