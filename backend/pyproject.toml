@@ -40,7 +40,15 @@ select = ["E", "I"]
 
 [tool.uv.sources]
 maia3 = { git = "https://github.com/CSSLab/maia3.git", rev = "1e13597c42d4858b7cfd7cfdae01e297263364b2" }
-torch = { index = "pytorch-cpu", extra = "maia" }
+torch = [
+    { index = "pytorch-cu128", extra = "maia", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" },
+    { index = "pytorch-cpu", extra = "maia", marker = "sys_platform != 'linux' or platform_machine != 'x86_64'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
 
 [[tool.uv.index]]
 name = "pytorch-cpu"

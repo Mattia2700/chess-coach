@@ -63,6 +63,24 @@ def make_sparring(color=Color.WHITE, target=650):
     return SparringSession(game_id="test-game", settings=config.model_dump(mode="json"))
 
 
+class SettingsTests(unittest.TestCase):
+    @patch.dict(os.environ, {}, clear=True)
+    def test_maia_defaults_to_cuda_with_pinned_local_model(self):
+        command = Settings().maia_command
+        self.assertEqual(command[command.index("--device") + 1], "cuda")
+        self.assertIn("--local-files-only", command)
+        self.assertIn("b6559de2398d7140b985f28fd2c19fb5e47ddabe", command)
+
+    @patch.dict(
+        os.environ, {"MAIA_COMMAND": '["python", "-m", "maia3.uci", "--device", "cpu"]'}
+    )
+    def test_maia_command_override_is_preserved(self):
+        self.assertEqual(
+            Settings().maia_command,
+            ["python", "-m", "maia3.uci", "--device", "cpu"],
+        )
+
+
 class RatingTests(unittest.IsolatedAsyncioTestCase):
     def mock_api(self, handler):
         client = httpx.AsyncClient

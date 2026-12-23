@@ -16,7 +16,7 @@ class Settings(BaseSettings):
             "--model",
             "maia3-5m",
             "--device",
-            "cpu",
+            "cuda",
             "--no-use-amp",
             "--use-uci-history",
             "--local-files-only",

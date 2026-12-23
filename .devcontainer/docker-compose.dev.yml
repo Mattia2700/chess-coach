@@ -5,6 +5,13 @@ services:
     volumes:
       - .:/workspaces/chess-coach:cached
     working_dir: /workspaces/chess-coach
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/chess
       NUXT_PUBLIC_API_BASE: http://localhost:8000

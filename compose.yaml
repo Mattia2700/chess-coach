@@ -20,6 +20,13 @@ services:
     profiles: [app]
     image: ${IMAGE_PREFIX:-chess-coach}-backend:${IMAGE_TAG:-latest}
     build: ./backend
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/chess
     depends_on:

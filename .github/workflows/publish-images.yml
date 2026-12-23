@@ -36,21 +36,19 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ./backend
-          load: true
+          push: true
           tags: ${{ env.IMAGE_PREFIX }}-backend:${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
       - name: Build and check frontend
         uses: docker/build-push-action@v6
         with:
           context: ./frontend
-          load: true
+          push: true
           tags: ${{ env.IMAGE_PREFIX }}-frontend:${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-      - name: Publish verified images
+      - name: Promote verified images to latest
         run: |
           for service in backend frontend; do
             image="$IMAGE_PREFIX-$service"
-            docker tag "$image:$GITHUB_SHA" "$image:latest"
-            docker push "$image:$GITHUB_SHA"
-            docker push "$image:latest"
+            docker buildx imagetools create --tag "$image:latest" "$image:$GITHUB_SHA"
           done
