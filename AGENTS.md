@@ -1,5 +1,18 @@
 # Project verification
 
+## Containers and image publishing
+
+- `docker compose --profile app up -d --build` builds and starts PostgreSQL, the backend, and the frontend at `http://localhost:3000`. Without the `app` profile, Compose still starts only PostgreSQL for the devcontainer. Docker Compose v2 is required.
+- `docker compose --profile app config --quiet` validates the Compose configuration. Both Dockerfiles run unit tests during image builds; the backend also runs Ruff. Database/model integration tests are not part of these image checks.
+- Both application containers run as non-root users. The backend image includes CPU Maia dependencies and the pinned model cache, so builds need network access and substantial disk space; runtime engine use does not download weights. Review upstream AGPL/code and weight licensing before distributing this image.
+- The frontend proxies `/api/**` to `http://backend:8000/**`; Compose sets `NUXT_PUBLIC_API_BASE=/api`. Only the frontend is exposed for app traffic. PostgreSQL and the frontend bind to loopback by default. For remote deployment, use a TLS/authenticating reverse proxy; the application has no authentication. Do not expose it directly to the public internet.
+- `APP_PORT` changes the frontend host port. `APP_BIND_ADDRESS` changes its bind address. `POSTGRES_PASSWORD` changes the database password and backend connection string; use a URL-safe value. It does not rotate credentials in an existing `pgdata` volume. Keep the default development password only for local development. Do not delete the volume to change credentials.
+- `IMAGE_PREFIX=ghcr.io/mattia2700/chess-coach docker compose --profile app build` builds locally with GHCR image names. After authenticating with `docker login ghcr.io -u Mattia2700` using a classic PAT with `write:packages` at the password prompt, `IMAGE_PREFIX=ghcr.io/mattia2700/chess-coach docker compose --profile app push` publishes the two application images without Actions. Do not put tokens in shell arguments or repository files.
+- On the deployment host, set/export `IMAGE_PREFIX=ghcr.io/mattia2700/chess-coach`, then run `docker compose --profile app pull` and `docker compose --profile app up -d --no-build`. Private images require GHCR login with `read:packages`; public images can be pulled anonymously after their package visibility is changed to public. `IMAGE_TAG` defaults to `latest` and can select a published commit SHA instead.
+- `.github/workflows/publish-images.yml` is manual-only (`workflow_dispatch`) and runs only on the default branch. Once committed/pushed, use Actions → Publish container images → Run workflow. It builds/checks both images before publishing `latest` and full commit-SHA tags to `ghcr.io/<lowercase-owner>/<repository>-backend` and `-frontend`, using the built-in `GITHUB_TOKEN` with package-write permission. It targets Linux amd64. Local builds target the builder's architecture. No workflow runs on push or pull request.
+
+## Local verification
+
 Run backend commands from `backend/`:
 
 - `uv run python -m unittest discover` runs backend unit tests without PostgreSQL or model weights; optional integration tests are skipped.
@@ -7,7 +20,9 @@ Run backend commands from `backend/`:
 - `uv run ruff check .` checks lint and imports.
 - `uv run ruff format --check .` checks formatting.
 
-Run `pnpm build` from `frontend/` to verify the Nuxt production build. The frontend has no test or lint scripts configured.
+From `frontend/`, run `pnpm test` for board-synchronization regression tests and `pnpm build` for the Nuxt production build. Tests use Node's built-in TypeScript support (the devcontainer uses Node 26); no additional test dependency is needed. There is no frontend lint script.
+
+Chessground moves player pieces optimistically before REST confirmation. Busy/legal-move updates must not reapply the previous server FEN. Only send a FEN when the authoritative position needs reconciling with the displayed piece placement; reconcile failed moves when busy clears. Always supply the last confirmed UCI move's source/destination squares for opponent, undo, and resumed-position highlights. Input-control updates must preserve the optimistic move highlight while the server response is pending.
 
 The backend uses FastAPI, async SQLAlchemy, PostgreSQL, and python-chess. Live database integration requires PostgreSQL configured via `DATABASE_URL`.
 

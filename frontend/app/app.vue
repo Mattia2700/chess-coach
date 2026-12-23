@@ -311,6 +311,8 @@ onMounted(() => { showSidePicker.value = true })
           <ClientOnly>
             <ChessBoard
               :fen="game.fen"
+              :busy="busy"
+              :last-move="game.moves.at(-1)"
               :legal-moves="busy || game.status !== 'active' || game.turn !== playerColor ? [] : game.legal_moves"
               :orientation="orientation"
               :player-color="playerColor"

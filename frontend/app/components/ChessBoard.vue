@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { Chessground } from 'chessground'
 import type { Api } from 'chessground/api'
+import type { Key } from 'chessground/types'
+import { boardPositionConfig } from '../boardSync'
 import 'chessground/assets/chessground.base.css'
 import 'chessground/assets/chessground.brown.css'
 import 'chessground/assets/chessground.cburnett.css'
 
 const props = defineProps<{
   fen: string
+  busy?: boolean
+  lastMove?: string
   legalMoves: string[]
   orientation: 'white' | 'black'
   playerColor: 'white' | 'black'
@@ -17,24 +21,26 @@ const emit = defineEmits<{
 
 const el = ref<HTMLElement>()
 let cg: Api | null = null
+let previousFen: string | undefined
 
 const dests = computed(() => {
-  const map = new Map<string, string[]>()
+  const map = new Map<Key, Key[]>()
   for (const uci of props.legalMoves) {
-    const orig = uci.slice(0, 2)
-    map.set(orig, [...(map.get(orig) ?? []), uci.slice(2, 4)])
+    const orig = uci.slice(0, 2) as Key
+    map.set(orig, [...(map.get(orig) ?? []), uci.slice(2, 4) as Key])
   }
   return map
 })
 
 function apply() {
-  cg?.state.dom.bounds.clear()
-  cg?.set({
-    fen: props.fen,
+  if (!cg) return
+  cg.state.dom.bounds.clear()
+  cg.set({
     orientation: props.orientation,
-    turnColor: props.fen.split(' ')[1] === 'b' ? 'black' : 'white',
     movable: { color: props.playerColor, dests: dests.value },
+    ...boardPositionConfig(props, previousFen, cg.getFen()),
   })
+  previousFen = props.fen
 }
 
 onMounted(() => {
@@ -55,7 +61,7 @@ onMounted(() => {
   apply()
 })
 
-watch(() => [props.fen, props.orientation, props.playerColor, props.legalMoves], apply, { flush: 'post' })
+watch(() => [props.fen, props.lastMove, props.busy, props.orientation, props.playerColor, props.legalMoves], apply, { flush: 'post' })
 onUnmounted(() => cg?.destroy())
 </script>
 

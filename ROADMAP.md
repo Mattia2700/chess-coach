@@ -8,12 +8,16 @@ Milestones in dependency order. Each milestone ends in a runnable, testable stat
 
 Goal: reproducible dev environment matching the guide's stack.
 
-- [ ] Monorepo layout: `backend/` (uv + FastAPI), `frontend/` (Nuxt or Next.js), `docker/` assets, `compose.yaml`
-- [ ] Backend deps: `fastapi`, `uvicorn`, `python-chess`, `pydantic`, `sqlalchemy`/`sqlmodel` + `asyncpg`
+- [x] Monorepo layout: `backend/` (uv + FastAPI), `frontend/` (Nuxt + Vue), `compose.yaml`
+- [x] Backend deps: `fastapi`, `uvicorn`, `python-chess`, `pydantic`, `sqlalchemy` + `asyncpg`
+- [x] Devcontainer with Python/Node, dependency installation, and pinned Maia-3 CPU model setup
+- [x] PostgreSQL Compose service with persistent volume
 - [ ] Download/install Stockfish binary; vendor it into the repo or fetch in Dockerfile
-- [ ] `docker compose up` starts backend + frontend + PostgreSQL services with hot reload
-- [ ] Migration tooling (`alembic`) with initial schema
-- [ ] CI-lite: `ruff`/`mypy` for backend, lint for frontend, a "make test" entrypoint
+- [ ] Backend/frontend container build assets and Compose services so `docker compose up` starts the full stack with hot reload (currently only PostgreSQL; app servers run separately in the devcontainer)
+- [ ] Migration tooling (`alembic`) with initial schema (currently startup `create_all`)
+- [x] Backend Ruff lint/import checks and formatting
+- [x] Backend unittest suite and frontend `pnpm test` regression-test entrypoint
+- [ ] Remaining CI-lite: backend type checking, frontend lint, shared "make test" entrypoint, and automated CI
 
 **Done when:** `docker compose up` serves a health-check endpoint and an empty board page.
 
@@ -29,8 +33,9 @@ Goal: backend owns all game state; no chess logic in the browser.
 - [x] SSE channel for pushing game state (including opponent moves): `GET /game/{id}/events`; initial snapshot, change detection, reconnect snapshots, and heartbeats
 - [ ] Publish coach updates on the SSE channel once the coach services exist (M4–M6)
 - [x] Game phase detector (opening / middlegame / endgame) — included in REST/SSE state; Lichess-inspired position heuristic: endgame at <7 minor/major pieces; otherwise middlegame at ≤10 minor/major pieces or ≥6 minors off their home rank; otherwise opening. Pawns/kings are excluded; the ≤10-total-piece coaching trigger in M5 is separate.
+- [ ] PGN serialization and persistence (FEN + UCI move history are persisted already)
 
-**Done when:** two REST/WebSocket clients can play a full legal game; PGN is saved.
+**Done when:** two REST/SSE clients can play a full legal game; PGN is saved.
 
 ---
 
@@ -40,7 +45,8 @@ Goal: a beatable-but-stronger human-like opponent (+100 to +200 Elo).
 
 - [x] Serialized UCI worker per backend process behind `asyncio.Lock`; bounded engine waits, shutdown, and retry after failure
 - [x] Maia-3 5M CPU opponent behind an `OpponentEngine` interface (replaces original Maia/Lc0 plan for low-rated sparring); pinned code/model, sampled moves, full move history
-- [ ] Stockfish fallback: configurable `UCI_Elo` / `UCI_LimitStrength` adapter implemented; binary installation, real-engine verification, and self-play calibration remain
+- [x] Configurable Stockfish fallback adapter using `UCI_Elo` / `UCI_LimitStrength`, with mocked-engine tests and explicit rejection of unsupported targets
+- [ ] Stockfish binary installation, real-engine verification, and self-play calibration
 - [x] Persisted session rating offset (+100..+200, default +150), with manual target override for easier games
 - [x] Public Chess.com/Lichess username lookup (rapid default; blitz/bullet selectable), manual fallback, source/category and rating uncertainty shown in UI
 - [x] Think-time shaping so replies feel human (0.8–1.8 seconds including engine work by default)
@@ -55,11 +61,18 @@ Goal: a beatable-but-stronger human-like opponent (+100 to +200 Elo).
 
 Goal: real board UI wired to the backend.
 
-- [ ] Chessground board with move input, promotion dialog, premoves off by default
-- [ ] Color selection (play White / Black) + flip board
-- [ ] Session screen: opponent strength slider, coach mode toggle
-- [ ] Move list / PGN view, undo button, game-over states
-- [ ] WebSocket sync for opponent replies
+- [x] Chessground board with server-validated move input; premoves off by default
+- [ ] Promotion choice dialog (currently auto-promotes to queen)
+- [x] Color selection (White / Black / random) + flip board without changing player ownership
+- [x] Session setup: rating source/username/category, manual rating, opponent offset slider, and manual target override
+- [ ] Coach mode toggle
+- [x] Move history list (UCI notation)
+- [ ] PGN view/export
+- [x] Undo button with paired sparring undo and engine-failure retry controls
+- [x] Check/turn/game-over status display; move input disabled while busy or after game end
+- [x] Game phase label sourced from backend state
+- [x] Board synchronization without stale-position animation replay; last-move highlights for both sides, including undo/reset
+- [ ] Live SSE/EventSource subscription for opponent replies (currently synchronized through REST responses, not WebSocket/SSE)
 
 **Done when:** a user can play a complete sparring game in the browser end-to-end.
 
@@ -127,7 +140,9 @@ Goal: the app learns what the user gets wrong.
 - [ ] Single `docker compose up` deployment (engines + tablebases + Ollama model pulled on first run or documented)
 - [ ] Settings UI (engine paths, model choice, volumes)
 - [ ] README: hardware requirements (GPU for Lc0 optional, RAM for tablebases), setup, screenshots
-- [ ] Basic tests: engine pool, mode selection, Pydantic schema validation, API contract
+- [x] Basic tests: serialized UCI worker, engine errors/retry/pacing, rating lookup, phase detection, sparring Pydantic validation, REST/SSE contracts, and PostgreSQL persistence/undo; opt-in real Maia-3 integration
+- [x] Frontend regression tests: optimistic move synchronization, opponent highlights, failed-move reconciliation, undo/reset, and promotion highlight coordinates
+- [ ] Coach tests: mode selection, coaching Pydantic schemas, and analysis/narration API contracts
 - [ ] Optional stretch: multi-game sessions, rating estimate tracking over time
 
 **Done when:** a fresh clone + `docker compose up` produces the full working app.
