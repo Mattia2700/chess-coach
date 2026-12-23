@@ -29,30 +29,64 @@ class PhaseTests(unittest.TestCase):
     def test_opening(self):
         self.assertEqual(detect_phase(chess.Board()), GamePhase.OPENING)
 
-    def test_move_boundary(self):
+    def test_move_number_alone_does_not_end_opening(self):
         board = chess.Board()
-        board.fullmove_number = 10
+        board.fullmove_number = 50
         self.assertEqual(detect_phase(board), GamePhase.OPENING)
-        board.fullmove_number = 11
+
+    def test_exchange_boundary(self):
+        board = chess.Board()
+        for square in (chess.B1, chess.B8, chess.C1):
+            board.remove_piece_at(square)
+        self.assertEqual(detect_phase(board), GamePhase.OPENING)
+        board.remove_piece_at(chess.C8)
         self.assertEqual(detect_phase(board), GamePhase.MIDDLEGAME)
 
-    def test_early_material_loss(self):
+    def test_development_boundary_and_undo(self):
+        board = chess.Board()
+        for move in ("e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "Nc3", "Nf6"):
+            board.push_san(move)
+        self.assertEqual(detect_phase(board), GamePhase.MIDDLEGAME)
+        board.pop()
+        self.assertEqual(detect_phase(board), GamePhase.OPENING)
+
+    def test_queen_trade_alone_does_not_end_opening(self):
         board = chess.Board()
         board.remove_piece_at(chess.D1)
         board.remove_piece_at(chess.D8)
-        self.assertEqual(detect_phase(board), GamePhase.MIDDLEGAME)
+        self.assertEqual(detect_phase(board), GamePhase.OPENING)
 
-    def test_endgame_overrides_move_number(self):
-        board = chess.Board("8/8/8/8/8/2k5/8/K7 w - - 0 1")
+    def test_endgame_with_many_pawns(self):
+        board = chess.Board("4k3/pppppppp/8/8/8/8/PPPPPPPP/4K3 w - - 0 1")
+        self.assertTrue(board.is_valid())
+        self.assertGreater(len(board.piece_map()), 10)
         self.assertEqual(detect_phase(board), GamePhase.ENDGAME)
 
-    def test_piece_boundary(self):
+    def test_non_pawn_piece_boundary(self):
         board = chess.Board()
-        for square in list(board.piece_map())[:22]:
+        for square in (
+            chess.B1,
+            chess.C1,
+            chess.D1,
+            chess.F1,
+            chess.B8,
+            chess.C8,
+            chess.D8,
+        ):
             board.remove_piece_at(square)
-        self.assertEqual(detect_phase(board), GamePhase.ENDGAME)
-        board.set_piece_at(chess.H8, chess.Piece(chess.QUEEN, chess.BLACK))
         self.assertEqual(detect_phase(board), GamePhase.MIDDLEGAME)
+        board.remove_piece_at(chess.F8)
+        self.assertEqual(detect_phase(board), GamePhase.ENDGAME)
+
+    def test_kings_and_pawns_do_not_affect_piece_threshold(self):
+        board = chess.Board("4k3/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w - - 0 1")
+        self.assertEqual(detect_phase(board), GamePhase.MIDDLEGAME)
+
+    def test_fen_roundtrip_preserves_phase(self):
+        board = chess.Board()
+        for move in ("e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "Nc3", "Nf6"):
+            board.push_san(move)
+        self.assertEqual(make_state(board.fen()).phase, GamePhase.MIDDLEGAME)
 
     def test_state_includes_phase(self):
         self.assertEqual(make_state().phase, GamePhase.OPENING)

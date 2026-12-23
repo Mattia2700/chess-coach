@@ -28,7 +28,7 @@ Goal: backend owns all game state; no chess logic in the browser.
 - [x] `python-chess` validates every move; illegal moves rejected server-side
 - [x] SSE channel for pushing game state (including opponent moves): `GET /game/{id}/events`; initial snapshot, change detection, reconnect snapshots, and heartbeats
 - [ ] Publish coach updates on the SSE channel once the coach services exist (M4–M6)
-- [x] Game phase detector (opening / middlegame / endgame) — included in REST/SSE state; ≤10 pieces is endgame, otherwise opening through move 10 with ≥50 non-pawn material points, then middlegame
+- [x] Game phase detector (opening / middlegame / endgame) — included in REST/SSE state; Lichess-inspired position heuristic: endgame at <7 minor/major pieces; otherwise middlegame at ≤10 minor/major pieces or ≥6 minors off their home rank; otherwise opening. Pawns/kings are excluded; the ≤10-total-piece coaching trigger in M5 is separate.
 
 **Done when:** two REST/WebSocket clients can play a full legal game; PGN is saved.
 

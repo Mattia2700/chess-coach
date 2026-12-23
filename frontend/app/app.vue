@@ -263,7 +263,7 @@ onMounted(() => newGame().catch((e) => (error.value = (e as Error).message)))
                 {{ game.phase }}
               </span>
             </div>
-            <p class="mt-2 text-xs text-stone-500">Estimated from move number and remaining material.</p>
+            <p class="mt-2 text-xs text-stone-500">Estimated from minor-piece development and remaining knights, bishops, rooks, and queens.</p>
           </div>
 
           <div class="panel">

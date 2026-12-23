@@ -51,17 +51,22 @@ def game_status(board: chess.Board) -> GameStatus:
 
 
 def detect_phase(board: chess.Board) -> GamePhase:
-    if len(board.piece_map()) <= 10:
-        return GamePhase.ENDGAME
-    weights = {chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
-    material = sum(
-        weight * len(board.pieces(piece, color))
-        for piece, weight in weights.items()
+    pieces = sum(
+        len(board.pieces(piece, color))
+        for piece in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN)
         for color in chess.COLORS
     )
-    if board.fullmove_number <= 10 and material >= 50:
-        return GamePhase.OPENING
-    return GamePhase.MIDDLEGAME
+    if pieces < 7:
+        return GamePhase.ENDGAME
+    developed_minors = sum(
+        chess.square_rank(square) != (0 if color == chess.WHITE else 7)
+        for color in chess.COLORS
+        for piece in (chess.KNIGHT, chess.BISHOP)
+        for square in board.pieces(piece, color)
+    )
+    if pieces <= 10 or developed_minors >= 6:
+        return GamePhase.MIDDLEGAME
+    return GamePhase.OPENING
 
 
 def to_state(game: Game) -> GameState:
