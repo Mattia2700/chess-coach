@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime, timezone
+from enum import StrEnum
 
 from sqlalchemy import DateTime, String
 from sqlalchemy.dialects.postgresql import JSONB
@@ -8,6 +9,14 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 class Base(DeclarativeBase):
     pass
+
+
+class GameStatus(StrEnum):
+    ACTIVE = "active"
+    CHECKMATE = "checkmate"
+    STALEMATE = "stalemate"
+    DRAW = "draw"
+    RESIGNED = "resigned"
 
 
 class Game(Base):
@@ -20,9 +29,9 @@ class Game(Base):
     fen: Mapped[str] = mapped_column(String, nullable=False)
     # List of moves in UCI notation, e.g. ["e2e4", "e7e5"]
     moves: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
-    status: Mapped[str] = mapped_column(
-        String(20), nullable=False, default="active"
-    )  # active | checkmate | stalemate | draw | resigned
+    status: Mapped[GameStatus] = mapped_column(
+        String(20), nullable=False, default=GameStatus.ACTIVE
+    )
     white_player: Mapped[str | None] = mapped_column(String(100), nullable=True)
     black_player: Mapped[str | None] = mapped_column(String(100), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

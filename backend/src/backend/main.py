@@ -6,8 +6,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db import SessionLocal, init_db
-from .models import Game
+from .models import Game, GameStatus
 from .schemas import (
+    Color,
     CreateGameRequest,
     GameState,
     JoinGameRequest,
@@ -29,14 +30,14 @@ async def get_session():
         yield session
 
 
-def game_status(board: chess.Board) -> str:
+def game_status(board: chess.Board) -> GameStatus:
     if board.is_checkmate():
-        return "checkmate"
+        return GameStatus.CHECKMATE
     if board.is_stalemate():
-        return "stalemate"
+        return GameStatus.STALEMATE
     if board.is_insufficient_material() or board.can_claim_draw():
-        return "draw"
-    return "active"
+        return GameStatus.DRAW
+    return GameStatus.ACTIVE
 
 
 def to_state(game: Game) -> GameState:
@@ -46,7 +47,7 @@ def to_state(game: Game) -> GameState:
         fen=game.fen,
         moves=list(game.moves),
         legal_moves=[m.uci() for m in board.legal_moves],
-        turn="white" if board.turn == chess.WHITE else "black",
+        turn=Color.WHITE if board.turn == chess.WHITE else Color.BLACK,
         status=game.status,
         is_check=board.is_check(),
         white_player=game.white_player,

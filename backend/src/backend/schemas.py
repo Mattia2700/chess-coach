@@ -1,6 +1,14 @@
 from datetime import datetime
+from enum import StrEnum
 
 from pydantic import BaseModel, Field
+
+from .models import GameStatus
+
+
+class Color(StrEnum):
+    WHITE = "white"
+    BLACK = "black"
 
 
 class CreateGameRequest(BaseModel):
@@ -11,7 +19,7 @@ class CreateGameRequest(BaseModel):
 
 class JoinGameRequest(BaseModel):
     player: str = Field(min_length=1)
-    color: str = Field(pattern="^(white|black)$")
+    color: Color
 
 
 class MoveRequest(BaseModel):
@@ -23,8 +31,8 @@ class GameState(BaseModel):
     fen: str
     moves: list[str]
     legal_moves: list[str]  # UCI
-    turn: str  # "white" | "black"
-    status: str
+    turn: Color
+    status: GameStatus
     is_check: bool
     white_player: str | None
     black_player: str | None
