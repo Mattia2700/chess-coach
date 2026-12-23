@@ -1,8 +1,10 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 import chess
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +13,7 @@ from .models import Game, GameStatus
 from .schemas import (
     Color,
     CreateGameRequest,
+    GamePhase,
     GameState,
     JoinGameRequest,
     MoveRequest,
@@ -47,6 +50,20 @@ def game_status(board: chess.Board) -> GameStatus:
     return GameStatus.ACTIVE
 
 
+def detect_phase(board: chess.Board) -> GamePhase:
+    if len(board.piece_map()) <= 10:
+        return GamePhase.ENDGAME
+    weights = {chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+    material = sum(
+        weight * len(board.pieces(piece, color))
+        for piece, weight in weights.items()
+        for color in chess.COLORS
+    )
+    if board.fullmove_number <= 10 and material >= 50:
+        return GamePhase.OPENING
+    return GamePhase.MIDDLEGAME
+
+
 def to_state(game: Game) -> GameState:
     board = chess.Board(game.fen)
     return GameState(
@@ -56,6 +73,7 @@ def to_state(game: Game) -> GameState:
         legal_moves=[m.uci() for m in board.legal_moves],
         turn=Color.WHITE if board.turn == chess.WHITE else Color.BLACK,
         status=game.status,
+        phase=detect_phase(board),
         is_check=board.is_check(),
         white_player=game.white_player,
         black_player=game.black_player,
@@ -114,6 +132,46 @@ async def get_state(game_id: str, session: AsyncSession = Depends(get_session)):
     if game is None:
         raise HTTPException(404, "game not found")
     return to_state(game)
+
+
+async def load_state(game_id: str) -> GameState:
+    async with SessionLocal() as session:
+        return to_state(await get_game(game_id, session))
+
+
+async def stream_game_states(initial: GameState):
+    previous = initial.model_dump_json()
+    yield f"retry: 2000\nevent: state\ndata: {previous}\n\n"
+    idle_ticks = 0
+    while True:
+        await asyncio.sleep(0.5)
+        try:
+            state = await load_state(initial.id)
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            yield "event: deleted\ndata: {}\n\n"
+            return
+        current = state.model_dump_json()
+        if current != previous:
+            yield f"event: state\ndata: {current}\n\n"
+            previous = current
+            idle_ticks = 0
+        else:
+            idle_ticks += 1
+            if idle_ticks >= 30:
+                yield ": keep-alive\n\n"
+                idle_ticks = 0
+
+
+@app.get("/game/{game_id}/events")
+async def game_events(game_id: str):
+    initial = await load_state(game_id)
+    return StreamingResponse(
+        stream_game_states(initial),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.post("/game/{game_id}/move", response_model=GameState)

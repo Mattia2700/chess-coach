@@ -6,6 +6,7 @@ interface GameState {
   legal_moves: string[]
   turn: 'white' | 'black'
   status: string
+  phase: 'opening' | 'middlegame' | 'endgame'
   is_check: boolean
   white_player: string | null
   black_player: string | null
@@ -256,6 +257,13 @@ onMounted(() => newGame().catch((e) => (error.value = (e as Error).message)))
                 {{ game.status === 'active' ? `${game.turn} turn` : game.status }}
               </span>
             </div>
+            <div class="mt-4 flex items-center justify-between gap-3 border-t border-stone-800 pt-3" aria-live="polite" aria-atomic="true">
+              <span class="text-sm text-stone-400">Game phase</span>
+              <span class="rounded-full border border-amber-400/20 bg-amber-400/10 px-3 py-1 text-xs font-semibold capitalize text-amber-200">
+                {{ game.phase }}
+              </span>
+            </div>
+            <p class="mt-2 text-xs text-stone-500">Estimated from move number and remaining material.</p>
           </div>
 
           <div class="panel">

@@ -26,6 +26,12 @@ class MoveRequest(BaseModel):
     move: str = Field(min_length=1)  # UCI ("e2e4") or SAN ("Nf3")
 
 
+class GamePhase(StrEnum):
+    OPENING = "opening"
+    MIDDLEGAME = "middlegame"
+    ENDGAME = "endgame"
+
+
 class GameState(BaseModel):
     id: str
     fen: str
@@ -33,6 +39,7 @@ class GameState(BaseModel):
     legal_moves: list[str]  # UCI
     turn: Color
     status: GameStatus
+    phase: GamePhase
     is_check: bool
     white_player: str | None
     black_player: str | None
