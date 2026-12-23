@@ -1,0 +1,23 @@
+{
+  "name": "chess-coach",
+  "dockerComposeFile": ["../compose.yaml", "docker-compose.dev.yml"],
+  "service": "app",
+  "workspaceFolder": "/workspaces/chess-coach",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "26"
+    }
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "forwardPorts": [3000, 8000, 5432],
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "charliermarsh.ruff",
+        "Vue.volar",
+        "bradlc.vscode-tailwindcss"
+      ]
+    }
+  }
+}
