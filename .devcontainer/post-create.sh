@@ -16,5 +16,6 @@ if ! command -v pnpm >/dev/null; then
   corepack prepare pnpm@10.11.0 --activate
 fi
 
-cd /workspaces/chess-coach/backend && uv sync
+cd /workspaces/chess-coach/backend && uv sync --extra maia
+uv run --extra maia maia3-cache --model maia3-5m --revision b6559de2398d7140b985f28fd2c19fb5e47ddabe
 cd /workspaces/chess-coach/frontend && pnpm install

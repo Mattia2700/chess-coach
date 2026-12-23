@@ -38,11 +38,14 @@ Goal: backend owns all game state; no chess logic in the browser.
 
 Goal: a beatable-but-stronger human-like opponent (+100 to +200 Elo).
 
-- [ ] Engine worker pool: UCI subprocesses serialized behind `asyncio.Lock` / dedicated pool
-- [ ] CPU-only fallback first: Stockfish with `UCI_Elo` / `LimitStrength`, calibrated via a simple self-play sweep
-- [ ] Add Lc0 + Maia weights behind an `OpponentEngine` interface (swap via config)
-- [ ] Rating offset setting in session config (user Elo → opponent target = +100..+200)
-- [ ] Think-time shaping so replies feel human (no instant moves)
+- [x] Serialized UCI worker per backend process behind `asyncio.Lock`; bounded engine waits, shutdown, and retry after failure
+- [x] Maia-3 5M CPU opponent behind an `OpponentEngine` interface (replaces original Maia/Lc0 plan for low-rated sparring); pinned code/model, sampled moves, full move history
+- [ ] Stockfish fallback: configurable `UCI_Elo` / `UCI_LimitStrength` adapter implemented; binary installation, real-engine verification, and self-play calibration remain
+- [x] Persisted session rating offset (+100..+200, default +150), with manual target override for easier games
+- [x] Public Chess.com/Lichess username lookup (rapid default; blitz/bullet selectable), manual fallback, source/category and rating uncertainty shown in UI
+- [x] Think-time shaping so replies feel human (0.8–1.8 seconds including engine work by default)
+- [x] UI uses backend engine replies via `POST /game/{id}/opponent`; server validates turns and serializes game mutations; paired sparring undo and retry controls
+- [ ] Calibrate beginner difficulty through playtesting; model targets are explicitly approximate, not equivalent to Chess.com/Lichess playing ratings
 
 **Done when:** user plays a full game vs. configured-strength opponent through the API; Elo offset is configurable.
 

@@ -1,4 +1,26 @@
 <script setup lang="ts">
+type RatingProvider = 'chesscom' | 'lichess' | 'manual'
+type RatingCategory = 'rapid' | 'blitz' | 'bullet'
+
+interface ProfileRating {
+  provider: RatingProvider
+  username: string
+  category: RatingCategory
+  rating: number
+  provisional: boolean
+  fetched_at: string
+}
+
+interface SparringState {
+  player_color: 'white' | 'black'
+  user_rating: number
+  rating_offset: number
+  target_rating: number
+  engine: string
+  profile: ProfileRating | null
+  warning: string
+}
+
 interface GameState {
   id: string
   fen: string
@@ -7,6 +29,7 @@ interface GameState {
   turn: 'white' | 'black'
   status: string
   phase: 'opening' | 'middlegame' | 'endgame'
+  sparring: SparringState | null
   is_check: boolean
   white_player: string | null
   black_player: string | null
@@ -28,6 +51,32 @@ const focusedSide = ref<'white' | 'black' | 'random'>('random')
 const sideButtons = { random: randomButton, white: whiteButton, black: blackButton }
 const error = ref('')
 const busy = ref(false)
+const ratingProvider = ref<RatingProvider>('chesscom')
+const ratingCategory = ref<RatingCategory>('rapid')
+const username = ref('')
+const manualRating = ref(500)
+const ratingOffset = ref(150)
+const useCustomTarget = ref(false)
+const customTarget = ref(650)
+const importedProfile = ref<ProfileRating | null>(null)
+const lookupBusy = ref(false)
+const setupError = ref('')
+const canRetryOpponent = computed(() => game.value?.sparring && game.value.status === 'active' && game.value.turn !== game.value.sparring.player_color)
+const canUndo = computed(() => {
+  if (!game.value) return false
+  const count = game.value.sparring && game.value.turn === game.value.sparring.player_color ? 2 : 1
+  return game.value.moves.length >= count
+})
+const targetPreview = computed(() => {
+  if (useCustomTarget.value) return customTarget.value
+  const rating = ratingProvider.value === 'manual' ? manualRating.value : importedProfile.value?.rating
+  return rating == null ? null : rating + ratingOffset.value
+})
+
+watch([ratingProvider, ratingCategory, username], () => {
+  importedProfile.value = null
+  setupError.value = ''
+})
 
 const movePairs = computed(() => {
   const pairs: { number: number; white: string; black?: string }[] = []
@@ -59,9 +108,10 @@ function playerLabel(color: 'white' | 'black') {
 
 watch(showSidePicker, async (show) => {
   if (!show) return
-  focusedSide.value = 'random'
+  focusedSide.value = sideChoice.value
+  setupError.value = ''
   await nextTick()
-  randomButton.value?.focus()
+  sideButtons[sideChoice.value].value?.focus()
 })
 
 function moveSideSelection(direction: 1 | -1) {
@@ -81,9 +131,27 @@ async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T>
   })
   if (!res.ok) {
     const detail = await res.json().catch(() => null)
-    throw new Error(detail?.detail ?? `request failed (${res.status})`)
+    const message = Array.isArray(detail?.detail) ? detail.detail.map((item: { msg: string }) => item.msg).join('; ') : detail?.detail
+    throw new Error(message ?? `request failed (${res.status})`)
   }
   return res.json() as Promise<T>
+}
+
+async function lookupRating() {
+  if (lookupBusy.value || ratingProvider.value === 'manual') return
+  lookupBusy.value = true
+  setupError.value = ''
+  const provider = ratingProvider.value
+  const name = username.value.trim()
+  const category = ratingCategory.value
+  try {
+    const profile = await call<ProfileRating>(`/rating/${provider}/${encodeURIComponent(name)}?category=${category}`)
+    if (ratingProvider.value === provider && username.value.trim() === name && ratingCategory.value === category) importedProfile.value = profile
+  } catch (e) {
+    setupError.value = (e as Error).message
+  } finally {
+    lookupBusy.value = false
+  }
 }
 
 async function newGame() {
@@ -91,25 +159,36 @@ async function newGame() {
   busy.value = true
   error.value = ''
   try {
-    playerColor.value = sideChoice.value === 'random'
+    const color = sideChoice.value === 'random'
       ? (Math.random() < 0.5 ? 'white' : 'black')
       : sideChoice.value
-    orientation.value = playerColor.value
-    game.value = await call<GameState>('/game', 'POST', {
-      white_player: playerColor.value === 'white' ? 'You' : 'Opponent',
-      black_player: playerColor.value === 'black' ? 'You' : 'Opponent',
+    const created = await call<GameState>('/game', 'POST', {
+      white_player: color === 'white' ? 'You' : 'Opponent',
+      black_player: color === 'black' ? 'You' : 'Opponent',
+      sparring: {
+        player_color: color,
+        user_rating: Number(manualRating.value),
+        rating_offset: Number(ratingOffset.value),
+        target_override: useCustomTarget.value ? Number(customTarget.value) : null,
+        provider: ratingProvider.value,
+        username: ratingProvider.value === 'manual' ? null : username.value.trim(),
+        category: ratingCategory.value,
+      },
     })
+    playerColor.value = color
+    orientation.value = color
+    game.value = created
+    showSidePicker.value = false
     await respondForOpponent()
   } catch (e) {
-    error.value = (e as Error).message
+    if (showSidePicker.value) setupError.value = (e as Error).message
+    else error.value = (e as Error).message
   } finally {
     busy.value = false
   }
 }
 
-async function startGame(choice: 'white' | 'black' | 'random') {
-  sideChoice.value = choice
-  showSidePicker.value = false
+async function startGame() {
   await newGame()
 }
 
@@ -120,6 +199,10 @@ async function play(uci: string) {
 
 async function respondForOpponent() {
   if (!game.value || game.value.status !== 'active' || game.value.turn === playerColor.value || !game.value.legal_moves.length) return
+  if (game.value.sparring) {
+    game.value = await call<GameState>(`/game/${game.value.id}/opponent`, 'POST')
+    return
+  }
   // Placeholder opponent until the engine lands (M2): random legal reply
   const reply = game.value.legal_moves[Math.floor(Math.random() * game.value.legal_moves.length)]
   if (reply) await play(reply)
@@ -148,8 +231,9 @@ async function undo() {
   busy.value = true
   error.value = ''
   try {
+    const sparring = !!game.value.sparring
     game.value = await call<GameState>(`/game/${game.value.id}/undo`, 'POST')
-    if (game.value.moves.length) {
+    if (!sparring && game.value.moves.length) {
       game.value = await call<GameState>(`/game/${game.value.id}/undo`, 'POST')
     }
     game.value = await call<GameState>(`/game/${game.value.id}/state`)
@@ -161,13 +245,16 @@ async function undo() {
   }
 }
 
-async function flip() {
-  if (busy.value) return
+function flip() {
   orientation.value = orientation.value === 'white' ? 'black' : 'white'
-  playerColor.value = orientation.value
+}
+
+async function retryOpponent() {
+  if (busy.value || !canRetryOpponent.value) return
   busy.value = true
   error.value = ''
   try {
+    game.value = await call<GameState>(`/game/${game.value!.id}/state`)
     await respondForOpponent()
   } catch (e) {
     error.value = (e as Error).message
@@ -176,7 +263,7 @@ async function flip() {
   }
 }
 
-onMounted(() => newGame().catch((e) => (error.value = (e as Error).message)))
+onMounted(() => { showSidePicker.value = true })
 </script>
 
 <template>
@@ -189,14 +276,15 @@ onMounted(() => newGame().catch((e) => (error.value = (e as Error).message)))
           </div>
           <div>
             <h1 class="text-2xl font-semibold tracking-tight">Chess Coach</h1>
-            <p class="text-sm text-stone-400">Practice against a live opponent simulation</p>
+            <p class="text-sm text-stone-400">Practice against a human-like Maia opponent</p>
           </div>
         </div>
 
         <nav class="flex flex-wrap gap-2">
           <button class="btn-primary" :disabled="busy" @click="showSidePicker = true">New game</button>
-          <button class="btn-secondary" :disabled="!game || game.moves.length === 0 || busy" @click="undo">Undo</button>
-          <button class="btn-secondary" :disabled="busy" @click="flip">Switch side</button>
+          <button class="btn-secondary" :disabled="!canUndo || busy" @click="undo">Undo</button>
+          <button class="btn-secondary" :disabled="!game || busy" @click="flip">Flip board</button>
+          <button v-if="canRetryOpponent && !busy" class="btn-secondary" :disabled="busy" @click="retryOpponent">Retry opponent</button>
         </nav>
       </header>
 
@@ -223,7 +311,7 @@ onMounted(() => newGame().catch((e) => (error.value = (e as Error).message)))
           <ClientOnly>
             <ChessBoard
               :fen="game.fen"
-              :legal-moves="game.legal_moves"
+              :legal-moves="busy || game.status !== 'active' || game.turn !== playerColor ? [] : game.legal_moves"
               :orientation="orientation"
               :player-color="playerColor"
               @move="onMove"
@@ -246,6 +334,24 @@ onMounted(() => newGame().catch((e) => (error.value = (e as Error).message)))
         </div>
 
         <aside class="space-y-4">
+          <div v-if="game.sparring" class="panel space-y-3">
+            <h2 class="font-semibold">{{ game.sparring.engine === 'maia3' ? 'Maia-3' : 'Stockfish' }} sparring</h2>
+            <dl class="space-y-2 text-sm">
+              <div class="flex justify-between gap-3">
+                <dt class="text-stone-400">Your rating</dt>
+                <dd>{{ game.sparring.user_rating }}</dd>
+              </div>
+              <div class="flex justify-between gap-3">
+                <dt class="text-stone-400">Approx. model target</dt>
+                <dd class="font-semibold text-amber-200">{{ game.sparring.target_rating }}</dd>
+              </div>
+            </dl>
+            <p v-if="game.sparring.profile" class="text-xs text-stone-400">
+              {{ game.sparring.profile.provider === 'chesscom' ? 'Chess.com' : 'Lichess' }} · {{ game.sparring.profile.username }} · {{ game.sparring.profile.category }}
+              <span v-if="game.sparring.profile.provisional"> · provisional / high uncertainty</span>
+            </p>
+            <p class="text-xs leading-relaxed text-stone-500">{{ game.sparring.warning }}</p>
+          </div>
           <div class="panel">
             <div class="flex items-start justify-between gap-4">
               <div>
@@ -288,27 +394,76 @@ onMounted(() => newGame().catch((e) => (error.value = (e as Error).message)))
       <section v-else class="grid flex-1 place-items-center">
         <div class="panel w-full max-w-md text-center">
           <div class="mx-auto mb-4 grid size-12 animate-pulse place-items-center rounded-full bg-amber-400/10 text-amber-300">♞</div>
-          <h2 class="text-lg font-semibold">Preparing your board</h2>
-          <p class="mt-1 text-sm text-stone-400">Connecting to the game server…</p>
+          <h2 class="text-lg font-semibold">Set up your sparring game</h2>
+          <p class="mt-1 text-sm text-stone-400">Choose a profile or enter a rating to get started.</p>
+          <button class="btn-primary mt-4" @click="showSidePicker = true">Set up game</button>
         </div>
       </section>
 
-      <div v-if="showSidePicker" class="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" @click.self="showSidePicker = false">
+      <div v-if="showSidePicker" class="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" @click.self="!busy && (showSidePicker = false)">
         <div
-          class="panel w-full max-w-xs"
+          class="panel max-h-[90vh] w-full max-w-md overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="side-picker-title"
-          @keydown.up.prevent="moveSideSelection(-1)"
-          @keydown.down.prevent="moveSideSelection(1)"
+          @keydown.esc="!busy && (showSidePicker = false)"
         >
-          <h2 id="side-picker-title" class="mb-4 text-lg font-semibold">Choose your side</h2>
-          <div class="grid gap-2">
-            <button ref="randomButton" class="btn-secondary side-option" :class="{ selected: focusedSide === 'random' }" @focus="focusedSide = 'random'" @click="startGame('random')">Random</button>
-            <button ref="whiteButton" class="btn-secondary side-option" :class="{ selected: focusedSide === 'white' }" @focus="focusedSide = 'white'" @click="startGame('white')">White</button>
-            <button ref="blackButton" class="btn-secondary side-option" :class="{ selected: focusedSide === 'black' }" @focus="focusedSide = 'black'" @click="startGame('black')">Black</button>
-          </div>
-          <button class="mt-4 text-sm text-stone-400 transition hover:text-stone-200" @click="showSidePicker = false">Cancel</button>
+          <h2 id="side-picker-title" class="mb-4 text-lg font-semibold">New sparring game</h2>
+          <form class="space-y-4" @submit.prevent="startGame">
+            <fieldset :disabled="busy || lookupBusy" class="space-y-4">
+              <legend class="mb-2 text-sm text-stone-400">Choose your side</legend>
+              <div class="grid grid-cols-3 gap-2" @keydown.left.prevent="moveSideSelection(-1)" @keydown.right.prevent="moveSideSelection(1)">
+                <button ref="randomButton" type="button" class="btn-secondary side-option" :aria-pressed="sideChoice === 'random'" :class="{ selected: sideChoice === 'random' }" @focus="focusedSide = 'random'" @click="sideChoice = 'random'">Random</button>
+                <button ref="whiteButton" type="button" class="btn-secondary side-option" :aria-pressed="sideChoice === 'white'" :class="{ selected: sideChoice === 'white' }" @focus="focusedSide = 'white'" @click="sideChoice = 'white'">White</button>
+                <button ref="blackButton" type="button" class="btn-secondary side-option" :aria-pressed="sideChoice === 'black'" :class="{ selected: sideChoice === 'black' }" @focus="focusedSide = 'black'" @click="sideChoice = 'black'">Black</button>
+              </div>
+              <label class="block text-sm">Rating source
+                <select v-model="ratingProvider" class="setup-input mt-1">
+                  <option value="chesscom">Chess.com</option>
+                  <option value="lichess">Lichess</option>
+                  <option value="manual">Manual rating</option>
+                </select>
+              </label>
+              <template v-if="ratingProvider !== 'manual'">
+                <label class="block text-sm">Username
+                  <input v-model="username" class="setup-input mt-1" required minlength="2" maxlength="25" pattern="[A-Za-z0-9_-]+" autocomplete="username" placeholder="Your username">
+                </label>
+                <label class="block text-sm">Rating category
+                  <select v-model="ratingCategory" class="setup-input mt-1">
+                    <option value="rapid">Rapid</option>
+                    <option value="blitz">Blitz</option>
+                    <option value="bullet">Bullet</option>
+                  </select>
+                </label>
+                <button type="button" class="btn-secondary" :disabled="!username.trim()" @click="lookupRating">Fetch rating</button>
+                <p v-if="importedProfile" class="text-sm text-amber-200" aria-live="polite">
+                  {{ importedProfile.category }} rating: {{ importedProfile.rating }}
+                  <span v-if="importedProfile.provisional"> (provisional / high uncertainty)</span>
+                </p>
+              </template>
+              <label v-else class="block text-sm">Your approximate rating
+                <input v-model.number="manualRating" class="setup-input mt-1" type="number" required min="0" max="4000" step="1">
+              </label>
+              <label class="block text-sm">Opponent offset: +{{ ratingOffset }}
+                <input v-model.number="ratingOffset" class="mt-2 w-full accent-amber-400" type="range" min="100" max="200" step="25">
+              </label>
+              <label class="flex items-center gap-2 text-sm">
+                <input v-model="useCustomTarget" type="checkbox" class="accent-amber-400">
+                Override target (including easier settings)
+              </label>
+              <label v-if="useCustomTarget" class="block text-sm">Approximate model target
+                <input v-model.number="customTarget" class="setup-input mt-1" type="number" required min="0" max="4000" step="1">
+              </label>
+            </fieldset>
+            <p v-if="targetPreview !== null" class="text-sm text-amber-200">Approximate model target: {{ targetPreview }}</p>
+            <p class="text-xs leading-relaxed text-stone-400">Maia models Lichess human moves, not a calibrated playing Elo. Chess.com ratings are not equivalent. If it feels too strong, lower the target manually.</p>
+            <p v-if="lookupBusy" class="text-sm text-stone-400" role="status">Fetching public rating…</p>
+            <p v-if="setupError" class="text-sm text-red-200" role="alert">{{ setupError }}</p>
+            <div class="flex items-center justify-between gap-3">
+              <button type="button" class="text-sm text-stone-400 hover:text-stone-200" :disabled="busy" @click="showSidePicker = false">Cancel</button>
+              <button class="btn-primary" type="submit" :disabled="busy || lookupBusy">{{ busy ? 'Starting…' : 'Start game' }}</button>
+            </div>
+          </form>
         </div>
       </div>
     </div>
@@ -352,6 +507,21 @@ body {
 .btn-secondary:hover:not(:disabled) {
   border-color: #78716c;
   background: #44403c;
+}
+
+.setup-input {
+  display: block;
+  width: 100%;
+  border: 1px solid #57534e;
+  border-radius: 0.75rem;
+  background: #292524;
+  padding: 0.625rem 0.75rem;
+  color: #f5f5f4;
+}
+
+.setup-input:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
 }
 
 .side-option.selected,

@@ -28,6 +28,7 @@ const dests = computed(() => {
 })
 
 function apply() {
+  cg?.state.dom.bounds.clear()
   cg?.set({
     fen: props.fen,
     orientation: props.orientation,
@@ -54,7 +55,7 @@ onMounted(() => {
   apply()
 })
 
-watch(() => [props.fen, props.orientation, props.playerColor, props.legalMoves], apply)
+watch(() => [props.fen, props.orientation, props.playerColor, props.legalMoves], apply, { flush: 'post' })
 onUnmounted(() => cg?.destroy())
 </script>
 

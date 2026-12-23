@@ -9,7 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db import SessionLocal, init_db
-from .models import Game, GameStatus
+from .models import Game, GameStatus, SparringSession
+from .opponent import opponent
+from .ratings import rating_lookup
 from .schemas import (
     Color,
     CreateGameRequest,
@@ -17,13 +19,21 @@ from .schemas import (
     GameState,
     JoinGameRequest,
     MoveRequest,
+    ProfileRating,
+    RatingCategory,
+    RatingProvider,
+    SparringState,
 )
+from .settings import settings
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
-    yield
+    try:
+        yield
+    finally:
+        await opponent.close()
 
 
 app = FastAPI(title="Chess Coach", lifespan=lifespan)
@@ -69,7 +79,7 @@ def detect_phase(board: chess.Board) -> GamePhase:
     return GamePhase.OPENING
 
 
-def to_state(game: Game) -> GameState:
+def to_state(game: Game, sparring: SparringSession | None = None) -> GameState:
     board = chess.Board(game.fen)
     return GameState(
         id=game.id,
@@ -79,6 +89,7 @@ def to_state(game: Game) -> GameState:
         turn=Color.WHITE if board.turn == chess.WHITE else Color.BLACK,
         status=game.status,
         phase=detect_phase(board),
+        sparring=SparringState(**sparring.settings) if sparring else None,
         is_check=board.is_check(),
         white_player=game.white_player,
         black_player=game.black_player,
@@ -87,11 +98,43 @@ def to_state(game: Game) -> GameState:
     )
 
 
-async def get_game(game_id: str, session: AsyncSession) -> Game:
-    game = await session.get(Game, game_id)
+async def get_game(
+    game_id: str, session: AsyncSession, *, for_update: bool = False
+) -> Game:
+    query = select(Game).where(Game.id == game_id)
+    if for_update:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    game = (await session.execute(query)).scalar_one_or_none()
     if game is None:
         raise HTTPException(404, "game not found")
     return game
+
+
+async def session_state(game: Game, session: AsyncSession) -> GameState:
+    return to_state(game, await session.get(SparringSession, game.id))
+
+
+def game_board(game: Game) -> chess.Board:
+    board = chess.Board(game.initial_fen)
+    for move in game.moves:
+        board.push_uci(move)
+    return board
+
+
+def apply_move(game: Game, board: chess.Board, move: chess.Move):
+    board.push(move)
+    game.moves = [*game.moves, move.uci()]
+    game.fen = board.fen()
+    game.status = game_status(board)
+
+
+@app.get("/rating/{provider}/{username}", response_model=ProfileRating)
+async def get_rating(
+    provider: RatingProvider,
+    username: str,
+    category: RatingCategory = RatingCategory.RAPID,
+):
+    return await rating_lookup.fetch(provider, username, category)
 
 
 @app.post("/game", response_model=GameState, status_code=201)
@@ -102,6 +145,39 @@ async def create_game(
         board = chess.Board(req.fen) if req.fen else chess.Board()
     except ValueError:
         raise HTTPException(422, "invalid FEN")
+    if not board.is_valid():
+        raise HTTPException(422, "invalid chess position")
+    sparring_state = None
+    if req.sparring:
+        config = req.sparring
+        profile = None
+        if config.provider != RatingProvider.MANUAL:
+            if not config.username:
+                raise HTTPException(422, "username is required for profile ratings")
+            profile = await rating_lookup.fetch(
+                config.provider, config.username, config.category
+            )
+        rating = profile.rating if profile else config.user_rating
+        target = (
+            config.target_override
+            if config.target_override is not None
+            else rating + config.rating_offset
+        )
+        sparring_state = SparringState(
+            player_color=config.player_color,
+            user_rating=rating,
+            rating_offset=config.rating_offset,
+            target_rating=target,
+            engine=settings.opponent_engine,
+            profile=profile,
+            warning=(
+                "Approximate model target, not calibrated playing Elo. "
+                "Chess.com, Lichess, and engine ratings are not interchangeable. "
+                "Maia is trained on Lichess games; use a manual target if too strong."
+                if settings.opponent_engine == "maia3"
+                else "Approximate Stockfish target, not calibrated to online ratings."
+            ),
+        )
     game = Game(
         initial_fen=board.fen(),
         fen=board.fen(),
@@ -111,8 +187,15 @@ async def create_game(
         black_player=req.black_player,
     )
     session.add(game)
+    await session.flush()
+    if sparring_state:
+        session.add(
+            SparringSession(
+                game_id=game.id, settings=sparring_state.model_dump(mode="json")
+            )
+        )
     await session.commit()
-    return to_state(game)
+    return await session_state(game, session)
 
 
 @app.post("/game/{game_id}/join", response_model=GameState)
@@ -121,13 +204,15 @@ async def join_game(
     req: JoinGameRequest,
     session: AsyncSession = Depends(get_session),
 ):
-    game = await get_game(game_id, session)
+    game = await get_game(game_id, session, for_update=True)
+    if await session.get(SparringSession, game_id):
+        raise HTTPException(409, "cannot join an engine sparring game")
     attr = f"{req.color}_player"
     if getattr(game, attr) is not None:
         raise HTTPException(409, f"{req.color} already taken")
     setattr(game, attr, req.player)
     await session.commit()
-    return to_state(game)
+    return await session_state(game, session)
 
 
 @app.get("/game/{game_id}/state", response_model=GameState)
@@ -136,12 +221,12 @@ async def get_state(game_id: str, session: AsyncSession = Depends(get_session)):
     game = result.scalar_one_or_none()
     if game is None:
         raise HTTPException(404, "game not found")
-    return to_state(game)
+    return await session_state(game, session)
 
 
 async def load_state(game_id: str) -> GameState:
     async with SessionLocal() as session:
-        return to_state(await get_game(game_id, session))
+        return await session_state(await get_game(game_id, session), session)
 
 
 async def stream_game_states(initial: GameState):
@@ -183,8 +268,15 @@ async def game_events(game_id: str):
 async def play_move(
     game_id: str, req: MoveRequest, session: AsyncSession = Depends(get_session)
 ):
-    game = await get_game(game_id, session)
-    board = chess.Board(game.fen)
+    game = await get_game(game_id, session, for_update=True)
+    board = game_board(game)
+    if game.status != GameStatus.ACTIVE:
+        raise HTTPException(409, "game is already over")
+    sparring = await session.get(SparringSession, game_id)
+    if sparring and Color(sparring.settings["player_color"]) != (
+        Color.WHITE if board.turn else Color.BLACK
+    ):
+        raise HTTPException(409, "wait for the opponent's move")
     try:
         move = board.parse_uci(req.move)
     except (ValueError, chess.InvalidMoveError):
@@ -192,24 +284,53 @@ async def play_move(
             move = board.parse_san(req.move)
         except (ValueError, chess.InvalidMoveError, chess.IllegalMoveError):
             raise HTTPException(422, f"illegal move: {req.move}")
-    board.push(move)
-    game.moves = [*game.moves, move.uci()]
-    game.fen = board.fen()
-    game.status = game_status(board)
+    if move not in board.legal_moves:
+        raise HTTPException(422, f"illegal move: {req.move}")
+    apply_move(game, board, move)
     await session.commit()
-    return to_state(game)
+    return await session_state(game, session)
+
+
+@app.post("/game/{game_id}/opponent", response_model=GameState)
+async def play_opponent(game_id: str, session: AsyncSession = Depends(get_session)):
+    game = await get_game(game_id, session, for_update=True)
+    sparring = await session.get(SparringSession, game_id)
+    if not sparring:
+        raise HTTPException(409, "this game has no engine opponent")
+    config = SparringState(**sparring.settings)
+    board = game_board(game)
+    if game.status != GameStatus.ACTIVE:
+        raise HTTPException(409, "game is already over")
+    if (board.turn == chess.WHITE) == (config.player_color == Color.WHITE):
+        raise HTTPException(409, "it is the player's turn")
+    if config.engine != settings.opponent_engine:
+        raise HTTPException(409, "engine configuration changed; start a new game")
+    move = await opponent.choose_move(
+        board, config.target_rating, config.user_rating, game_id
+    )
+    if move not in board.legal_moves:
+        raise HTTPException(503, "opponent returned an illegal move")
+    apply_move(game, board, move)
+    await session.commit()
+    return await session_state(game, session)
 
 
 @app.post("/game/{game_id}/undo", response_model=GameState)
 async def undo_move(game_id: str, session: AsyncSession = Depends(get_session)):
-    game = await get_game(game_id, session)
-    if not game.moves:
-        raise HTTPException(409, "no move to undo")
+    game = await get_game(game_id, session, for_update=True)
+    sparring = await session.get(SparringSession, game_id)
+    count = 1
+    if sparring:
+        player_white = sparring.settings["player_color"] == Color.WHITE
+        if game_board(game).turn == player_white:
+            count = 2
+    if len(game.moves) < count:
+        raise HTTPException(409, "no player move to undo")
     board = chess.Board(game.initial_fen)
-    for uci in game.moves[:-1]:
+    for uci in game.moves[:-count]:
         board.push_uci(uci)
-    game.moves = game.moves[:-1]
+    game.moves = game.moves[:-count]
     game.fen = board.fen()
     game.status = game_status(board)
     await session.commit()
-    return to_state(game)
+    return await session_state(game, session)

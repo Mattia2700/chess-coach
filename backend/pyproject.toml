@@ -10,6 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
     "asyncpg>=0.32.0",
     "fastapi[standard]>=0.168.4",
+    "httpx==0.29.0",
     "pydantic-settings>=2.16.4",
     "python-chess>=1.999",
     "sqlalchemy[asyncio]>=2.1.10",
@@ -18,6 +19,12 @@ dependencies = [
 
 [project.scripts]
 backend = "backend:main"
+
+[project.optional-dependencies]
+maia = [
+    "maia3",
+    "torch==2.9.1",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -30,3 +37,12 @@ dev = [
 
 [tool.ruff.lint]
 select = ["E", "I"]
+
+[tool.uv.sources]
+maia3 = { git = "https://github.com/CSSLab/maia3.git", rev = "1e13597c42d4858b7cfd7cfdae01e297263364b2" }
+torch = { index = "pytorch-cpu", extra = "maia" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
