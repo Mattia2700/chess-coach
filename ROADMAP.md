@@ -23,9 +23,9 @@ Goal: reproducible dev environment matching the guide's stack.
 
 Goal: backend owns all game state; no chess logic in the browser.
 
-- [ ] Game session model (create/join/resume) persisted in PostgreSQL
-- [ ] Endpoints: `POST /game`, `POST /game/{id}/move`, `POST /game/{id}/undo`, `GET /game/{id}/state` (FEN + legal moves)
-- [ ] `python-chess` validates every move; illegal moves rejected server-side
+- [x] Game session model (create/join/resume) persisted in PostgreSQL
+- [x] Endpoints: `POST /game`, `POST /game/{id}/move`, `POST /game/{id}/undo`, `GET /game/{id}/state` (FEN + legal moves)
+- [x] `python-chess` validates every move; illegal moves rejected server-side
 - [ ] WebSocket (or SSE) channel for pushing opponent moves and coach updates
 - [ ] Game phase detector (opening / middlegame / endgame) — drives coach mode selection later
 
